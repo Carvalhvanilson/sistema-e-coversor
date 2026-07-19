@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8" />
+<title>Verificador de Referências Bancárias</title>
+<style>
+  :root {
+    --cor-fundo: #0f172a;
+    --cor-cartao: #1e293b;
+    --cor-borda: #334155;
+    --cor-texto: #e2e8f0;
+    --cor-nova: #22c55e;
+    --cor-duplicada: #ef4444;
+    --cor-destaque: #38bdf8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--cor-fundo);
+    color: var(--cor-texto);
+    margin: 0;
+    padding: 2rem 1rem;
+  }
+  .container {
+    max-width: 780px;
+    margin: 0 auto;
+  }
+  h1 {
+    font-size: 1.4rem;
+    margin-bottom: 0.25rem;
+  }
+  p.subtitulo {
+    color: #94a3b8;
+    margin-top: 0;
+    margin-bottom: 1.5rem;
+  }
+  .cartao {
+    background: var(--cor-cartao);
+    border: 1px solid var(--cor-borda);
+    border-radius: 10px;
+    padding: 1.25rem;
+    margin-bottom: 1.25rem;
+  }
+  .zona-upload {
+    border: 2px dashed var(--cor-borda);
+    border-radius: 10px;
+    padding: 2rem 1rem;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s;
+  }
+  .zona-upload:hover, .zona-upload.arrastando {
+    border-color: var(--cor-destaque);
+  }
+  input[type="file"] { display: none; }
+  button {
+    background: var(--cor-destaque);
+    color: #0f172a;
+    border: none;
+    padding: 0.6rem 1.1rem;
+    border-radius: 8px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-top: 0.75rem;
+  }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  button.secundario {
+    background: transparent;
+    color: var(--cor-destaque);
+    border: 1px solid var(--cor-destaque);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 0.5rem;
+    font-size: 0.9rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 0.5rem 0.6rem;
+    border-bottom: 1px solid var(--cor-borda);
+  }
+  .tag {
+    display: inline-block;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  .tag.nova { background: rgba(34,197,94,0.15); color: var(--cor-nova); }
+  .tag.duplicada { background: rgba(239,68,68,0.15); color: var(--cor-duplicada); }
+  .resumo {
+    display: flex;
+    gap: 1rem;
+    margin: 0.75rem 0;
+    flex-wrap: wrap;
+  }
+  .resumo span {
+    font-size: 0.85rem;
+    color: #94a3b8;
+  }
+  #status-mensagem {
+    font-size: 0.85rem;
+    color: #94a3b8;
+    margin-top: 0.5rem;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Verificador de Referências Bancárias</h1>
+  <p class="subtitulo">Envie um arquivo Excel (.xlsx) ou PDF para identificar referências duplicadas.</p>
+
+  <div class="cartao">
+    <div class="zona-upload" id="zona-upload">
+      <p>Arraste um arquivo aqui ou clique para selecionar</p>
+      <p style="font-size:0.8rem;color:#64748b;">Formatos aceites: .xlsx, .xls, .pdf</p>
+      <input type="file" id="input-arquivo" accept=".xlsx,.xls,.pdf" />
+    </div>
+    <div id="status-mensagem"></div>
+  </div>
+
+  <div class="cartao" id="cartao-resultado" style="display:none;">
+    <div class="resumo" id="resumo"></div>
+    <table>
+      <thead>
+        <tr>
+          <th>Referência</th>
+          <th>Origem</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody id="corpo-tabela"></tbody>
+    </table>
+    <button id="btn-registrar">Registar referências novas na base</button>
+  </div>
+</div>
+
+<script>
+const zonaUpload = document.getElementById('zona-upload');
+const inputArquivo = document.getElementById('input-arquivo');
+const statusMensagem = document.getElementById('status-mensagem');
+const cartaoResultado = document.getElementById('cartao-resultado');
+const resumo = document.getElementById('resumo');
+const corpoTabela = document.getElementById('corpo-tabela');
+const btnRegistrar = document.getElementById('btn-registrar');
+
+let ultimoResultado = [];
+
+zonaUpload.addEventListener('click', () => inputArquivo.click());
+
+zonaUpload.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  zonaUpload.classList.add('arrastando');
+});
+zonaUpload.addEventListener('dragleave', () => zonaUpload.classList.remove('arrastando'));
+zonaUpload.addEventListener('drop', (e) => {
+  e.preventDefault();
+  zonaUpload.classList.remove('arrastando');
+  if (e.dataTransfer.files.length) {
+    enviarArquivo(e.dataTransfer.files[0]);
+  }
+});
+
+inputArquivo.addEventListener('change', () => {
+  if (inputArquivo.files.length) {
+    enviarArquivo(inputArquivo.files[0]);
+  }
+});
+
+async function enviarArquivo(arquivo) {
+  statusMensagem.textContent = 'A processar ficheiro...';
+  cartaoResultado.style.display = 'none';
+
+  const formData = new FormData();
+  formData.append('arquivo', arquivo);
+
+  try {
+    const resposta = await fetch('/api/verificar', { method: 'POST', body: formData });
+    const dados = await resposta.json();
+
+    if (!resposta.ok) {
+      statusMensagem.textContent = dados.erro || 'Erro ao processar o ficheiro.';
+      return;
+    }
+
+    ultimoResultado = dados.resultado;
+    statusMensagem.textContent = `${dados.totalEncontradas} referência(s) encontrada(s).`;
+    mostrarResultado(dados);
+  } catch (err) {
+    statusMensagem.textContent = 'Erro de ligação ao servidor.';
+    console.error(err);
+  }
+}
+
+function mostrarResultado(dados) {
+  resumo.innerHTML = `
+    <span><strong>${dados.totalEncontradas}</strong> encontradas</span>
+    <span style="color:var(--cor-duplicada);"><strong>${dados.totalDuplicadas}</strong> duplicadas</span>
+    <span style="color:var(--cor-nova);"><strong>${dados.totalEncontradas - dados.totalDuplicadas}</strong> novas</span>
+  `;
+
+  corpoTabela.innerHTML = dados.resultado.map((item) => `
+    <tr>
+      <td>${item.referencia}</td>
+      <td>${item.origem}</td>
+      <td>
+        <span class="tag ${item.status}">${item.status === 'duplicada' ? 'Duplicada' : 'Nova'}</span>
+        ${item.motivo ? `<div style="font-size:0.75rem;color:#64748b;">${item.motivo}</div>` : ''}
+      </td>
+    </tr>
+  `).join('');
+
+  cartaoResultado.style.display = 'block';
+}
+
+btnRegistrar.addEventListener('click', async () => {
+  const novas = ultimoResultado.filter((r) => r.status === 'nova').map((r) => r.referencia);
+
+  if (novas.length === 0) {
+    statusMensagem.textContent = 'Não há referências novas para registar.';
+    return;
+  }
+
+  const resposta = await fetch('/api/registrar', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ referencias: novas }),
+  });
+  const dados = await resposta.json();
+  statusMensagem.textContent = `${dados.adicionadas.length} referência(s) registada(s) com sucesso.`;
+});
+</script>
+</body>
+</html>
